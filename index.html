@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Digest">
+<title>Email Digest</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #F7F6F3;
+    color: #1A1A1A;
+    min-height: 100vh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .header {
+    background: #fff;
+    border-bottom: 0.5px solid #E0DDD8;
+    padding: 16px 20px 12px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding-top: max(16px, env(safe-area-inset-top));
+  }
+
+  .header-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .app-title { font-size: 17px; font-weight: 600; letter-spacing: -0.3px; }
+  .refresh-btn {
+    background: #1A1A1A; color: #fff; border: none; border-radius: 99px;
+    padding: 7px 14px; font-size: 13px; font-weight: 500; cursor: pointer;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .refresh-btn:active { opacity: 0.7; }
+  .refresh-btn.loading { opacity: 0.6; pointer-events: none; }
+
+  .tabs { display: flex; gap: 0; }
+  .tab {
+    flex: 1; padding: 8px 4px; font-size: 13px; font-weight: 500;
+    border: none; background: none; cursor: pointer; color: #888;
+    border-bottom: 2px solid transparent; text-align: center;
+  }
+  .tab.active { color: #1A1A1A; border-bottom: 2px solid #1A1A1A; }
+
+  .content { padding: 16px; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; }
+  .stat { background: #fff; border-radius: 12px; padding: 12px; border: 0.5px solid #E0DDD8; }
+  .stat-val { font-size: 26px; font-weight: 600; letter-spacing: -0.5px; }
+  .stat-label { font-size: 11px; color: #888; margin-top: 2px; }
+
+  .section-label {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.07em;
+    text-transform: uppercase; color: #888; margin: 16px 0 8px;
+  }
+  .section-label:first-child { margin-top: 0; }
+
+  .thread {
+    background: #fff; border-radius: 12px; border: 0.5px solid #E0DDD8;
+    padding: 14px; margin-bottom: 8px; display: flex; gap: 12px; align-items: flex-start;
+  }
+
+  .av {
+    width: 38px; height: 38px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 600; flex-shrink: 0;
+  }
+  .av-C { background: #E1F5EE; color: #085041; }
+  .av-P { background: #FAECE7; color: #712B13; }
+
+  .tbody { flex: 1; min-width: 0; }
+  .trow1 { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 2px; }
+  .tfrom { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+  .ttime { font-size: 12px; color: #888; flex-shrink: 0; }
+  .tsubj { font-size: 13px; color: #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px; }
+  .tsnip { font-size: 12px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .tactions { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .badge {
+    font-size: 11px; font-weight: 600; padding: 3px 9px;
+    border-radius: 99px; border: 0.5px solid;
+  }
+  .b-action { background: #FEF0EC; color: #C0431A; border-color: #F5A98A; }
+  .b-fyi { background: #F2F2F0; color: #666; border-color: #DDD; }
+
+  .cat-sel {
+    font-size: 12px; padding: 4px 8px; border: 0.5px solid #DDD;
+    border-radius: 8px; background: #F7F6F3; color: #444; cursor: pointer;
+  }
+  .dismiss-btn {
+    margin-left: auto; font-size: 12px; padding: 4px 10px;
+    border: 0.5px solid #DDD; border-radius: 8px; background: none;
+    cursor: pointer; color: #888;
+  }
+  .dismiss-btn:active { background: #F2F2F0; }
+  .restore-btn {
+    margin-left: auto; font-size: 12px; padding: 4px 10px;
+    border: 0.5px solid #DDD; border-radius: 8px; background: none;
+    cursor: pointer; color: #444;
+  }
+
+  .strike-hint { font-size: 11px; color: #bbb; }
+
+  .empty { text-align: center; padding: 3rem 1rem; color: #999; font-size: 14px; }
+  .last-updated { text-align: center; font-size: 11px; color: #bbb; margin-top: 16px; }
+
+  /* Auth screen */
+  .auth-screen {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; min-height: 100vh; padding: 2rem; text-align: center;
+  }
+  .auth-title { font-size: 22px; font-weight: 600; margin-bottom: 8px; letter-spacing: -0.3px; }
+  .auth-sub { font-size: 14px; color: #666; margin-bottom: 32px; line-height: 1.5; }
+  .auth-btn {
+    background: #1A1A1A; color: #fff; border: none; border-radius: 12px;
+    padding: 14px 28px; font-size: 15px; font-weight: 500; cursor: pointer; width: 100%; max-width: 280px;
+  }
+  .auth-btn:active { opacity: 0.7; }
+
+  .error-bar {
+    background: #FEF0EC; color: #C0431A; border-radius: 10px;
+    padding: 12px 14px; font-size: 13px; margin-bottom: 16px;
+    border: 0.5px solid #F5A98A;
+  }
+
+  .spinner { display: inline-block; animation: spin 1s linear infinite; }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  .main { display: none; }
+  .main.visible { display: block; }
+  .auth-screen.hidden { display: none; }
+</style>
+</head>
+<body>
+
+<!-- AUTH SCREEN -->
+<div class="auth-screen" id="authScreen">
+  <div class="auth-title">Email Digest</div>
+  <div class="auth-sub">Your daily inbox briefing.<br>Connects to Gmail — nothing is stored.</div>
+  <button class="auth-btn" id="signInBtn" onclick="startAuth()">Connect Gmail</button>
+</div>
+
+<!-- MAIN APP -->
+<div class="main" id="mainApp">
+  <div class="header">
+    <div class="header-top">
+      <div class="app-title">Digest</div>
+      <button class="refresh-btn" id="refreshBtn" onclick="loadInbox()">
+        <span id="refreshIcon">↻</span> Refresh
+      </button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('daily',this)">Today</button>
+      <button class="tab" onclick="switchTab('weekly',this)">This week</button>
+      <button class="tab" onclick="switchTab('dismissed',this)">Dismissed</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <div id="errorBar" style="display:none" class="error-bar"></div>
+    <div id="tab-daily"><div class="empty">Loading…</div></div>
+    <div id="tab-weekly" style="display:none"></div>
+    <div id="tab-dismissed" style="display:none"></div>
+  </div>
+</div>
+
+<script>
+const CLIENT_ID = '637781840664-t447iu4tfiomgj78av7752s5k08qb4ii.apps.googleusercontent.com';
+const SCOPES = 'https://www.googleapis.com/auth/gmail.readonly';
+
+const NOISE_SENDERS = [
+  'noreply','no-reply','no.reply','donotreply','do-not-reply',
+  'notification','notifications','billing@','alerts@','mailer@',
+  'newsletter','digest','unsubscribe','mailchimp','sendgrid',
+  'calendar-notification','calendar.google','invitations-noreply'
+];
+const NOISE_DOMAINS = [
+  'foxrothschild.com','pitchbook.com','substack.com','luma-mail.com',
+  'resortpass.com','usps.com','poshmark.com','rakuten.com','classpass.com',
+  'fetchpet.com','intuit.com','gocurb.com','bilt.com','capitalone.com'
+];
+const CONSULTING_DOMAINS = ['antennaup.com','motdesign.com'];
+
+let tokenClient = null;
+let accessToken = null;
+let threads = [];
+let memory = { cats: {}, strikes: {}, dismissed: {} };
+
+// ── AUTH ──────────────────────────────────────────────────────────────────
+
+function startAuth() {
+  document.getElementById('signInBtn').textContent = 'Connecting…';
+  tokenClient.requestAccessToken({ prompt: 'consent' });
+}
+
+window.onload = function() {
+  loadMemory();
+
+  // Check if we have a saved token
+  const saved = localStorage.getItem('digest-token');
+  const expiry = localStorage.getItem('digest-token-expiry');
+  if (saved && expiry && Date.now() < parseInt(expiry)) {
+    accessToken = saved;
+    showApp();
+    loadInbox();
+  }
+
+  google.accounts.id.initialize({ client_id: CLIENT_ID });
+
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPES,
+    callback: (resp) => {
+      if (resp.error) { showError('Auth failed: ' + resp.error); return; }
+      accessToken = resp.access_token;
+      localStorage.setItem('digest-token', accessToken);
+      localStorage.setItem('digest-token-expiry', Date.now() + (resp.expires_in * 1000));
+      showApp();
+      loadInbox();
+    }
+  });
+};
+
+function showApp() {
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('mainApp').classList.add('visible');
+}
+
+// ── MEMORY ────────────────────────────────────────────────────────────────
+
+function loadMemory() {
+  try {
+    const saved = localStorage.getItem('digest-memory');
+    if (saved) memory = JSON.parse(saved);
+  } catch(e) {}
+}
+
+function saveMemory() {
+  try { localStorage.setItem('digest-memory', JSON.stringify(memory)); } catch(e) {}
+}
+
+// ── GMAIL FETCH ───────────────────────────────────────────────────────────
+
+async function gmailFetch(url) {
+  const r = await fetch(url, { headers: { Authorization: 'Bearer ' + accessToken } });
+  if (r.status === 401) {
+    // Token expired, re-auth
+    localStorage.removeItem('digest-token');
+    localStorage.removeItem('digest-token-expiry');
+    accessToken = null;
+    document.getElementById('authScreen').classList.remove('hidden');
+    document.getElementById('mainApp').classList.remove('visible');
+    throw new Error('Session expired — please reconnect Gmail');
+  }
+  return r.json();
+}
+
+async function loadInbox() {
+  const btn = document.getElementById('refreshBtn');
+  const icon = document.getElementById('refreshIcon');
+  btn.classList.add('loading');
+  icon.classList.add('spinner');
+  icon.textContent = '↻';
+  hideError();
+
+  try {
+    // Fetch last 7 days
+    const since = Math.floor((Date.now() - 14 * 86400000) / 1000);
+    const listData = await gmailFetch(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=50&q=in:inbox after:${since} -in:draft`
+    );
+
+    if (!listData.messages || listData.messages.length === 0) {
+      threads = [];
+      render();
+      return;
+    }
+
+    // Fetch thread details in parallel, batched
+    const ids = listData.messages.map(m => m.id);
+    const details = await Promise.all(ids.map(id =>
+      gmailFetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`)
+    ));
+
+    // Group by threadId, keep latest per thread
+    const threadMap = {};
+    details.forEach(msg => {
+      if (!msg.threadId) return;
+      const existing = threadMap[msg.threadId];
+      if (!existing || msg.internalDate > existing.internalDate) {
+        threadMap[msg.threadId] = msg;
+      }
+    });
+
+    const raw = Object.values(threadMap).sort((a,b) => b.internalDate - a.internalDate);
+
+    threads = raw
+      .map(msg => {
+        const headers = msg.payload?.headers || [];
+        const get = name => (headers.find(h => h.name === name) || {}).value || '';
+        const fromRaw = get('From');
+        const subject = get('Subject');
+        const date = new Date(parseInt(msg.internalDate));
+        return {
+          id: msg.threadId,
+          fromRaw,
+          subject,
+          snippet: msg.snippet || '',
+          date,
+          senderKey: extractEmail(fromRaw).toLowerCase(),
+          senderName: extractName(fromRaw)
+        };
+      })
+      .filter(t => !isNoise(t.fromRaw, t.senderKey))
+      .filter(t => {
+        const strikes = memory.strikes[t.senderKey] || 0;
+        return strikes < 3;
+      })
+      .map(t => ({
+        ...t,
+        cat: memory.cats[t.senderKey] || guessCat(t.senderKey),
+        dismissed: !!memory.dismissed[t.id],
+        action: isAction(t)
+      }));
+
+    render();
+  } catch(err) {
+    showError(err.message || 'Could not load inbox. Tap refresh to try again.');
+  } finally {
+    btn.classList.remove('loading');
+    icon.classList.remove('spinner');
+    icon.textContent = '↻';
+  }
+}
+
+// ── HELPERS ───────────────────────────────────────────────────────────────
+
+function extractEmail(raw) {
+  const m = raw.match(/<([^>]+)>/);
+  return m ? m[1] : raw.trim();
+}
+
+function extractName(raw) {
+  const m = raw.match(/^"?([^"<]+)"?\s*</);
+  if (m) return m[1].trim();
+  const email = extractEmail(raw);
+  return email.split('@')[0].replace(/[._]/g, ' ');
+}
+
+function getDomain(email) {
+  return email.split('@')[1] || '';
+}
+
+function isNoise(fromRaw, email) {
+  const low = (fromRaw + ' ' + email).toLowerCase();
+  if (NOISE_SENDERS.some(s => low.includes(s))) return true;
+  const domain = getDomain(email);
+  if (NOISE_DOMAINS.some(d => domain.includes(d))) return true;
+  return false;
+}
+
+function guessCat(email) {
+  if (memory.cats[email]) return memory.cats[email];
+  const domain = getDomain(email);
+  if (CONSULTING_DOMAINS.some(d => domain.includes(d))) return 'Consulting';
+  return 'Personal';
+}
+
+function isAction(t) {
+  // If last message is from me, not action
+  if (t.senderKey.includes('jrsimonian@gmail.com')) return false;
+  const text = (t.subject + ' ' + t.snippet).toLowerCase();
+  const actionWords = ['?','please','action needed','required','rsvp','confirm',
+    'let me know','can you','could you','do you','when are you','available',
+    'invoice','request','missing','waiting','follow up','following up','thoughts'];
+  return actionWords.some(w => text.includes(w));
+}
+
+function initials(name) {
+  return name.split(/\s+/).filter(Boolean).map(w => w[0]).slice(0,2).join('').toUpperCase() || '?';
+}
+
+function timeLabel(date) {
+  const diff = Date.now() - date.getTime();
+  const hrs = diff / 3600000;
+  if (hrs < 1) return 'Just now';
+  if (hrs < 6) return Math.round(hrs) + 'h ago';
+  if (hrs < 30) return 'Today';
+  if (hrs < 54) return 'Yesterday';
+  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][date.getDay()];
+}
+
+// ── ACTIONS ───────────────────────────────────────────────────────────────
+
+function dismiss(id) {
+  const t = threads.find(t => t.id === id);
+  if (!t) return;
+  memory.dismissed[id] = true;
+  memory.strikes[t.senderKey] = (memory.strikes[t.senderKey] || 0) + 1;
+  threads = threads.map(x => x.id === id ? { ...x, dismissed: true } : x);
+  saveMemory();
+  render();
+}
+
+function restore(id) {
+  const t = threads.find(t => t.id === id);
+  if (!t) return;
+  delete memory.dismissed[id];
+  if ((memory.strikes[t.senderKey] || 0) > 0) memory.strikes[t.senderKey]--;
+  threads = threads.map(x => x.id === id ? { ...x, dismissed: false } : x);
+  saveMemory();
+  render();
+}
+
+function recat(id, cat) {
+  const t = threads.find(t => t.id === id);
+  if (!t) return;
+  memory.cats[t.senderKey] = cat;
+  threads = threads.map(x => x.id === id ? { ...x, cat } : x);
+  saveMemory();
+  render();
+}
+
+// ── RENDER ────────────────────────────────────────────────────────────────
+
+function threadHTML(t, showDismissed) {
+  if (t.dismissed !== showDismissed) return '';
+  const avClass = t.cat === 'Consulting' ? 'av-C' : 'av-P';
+  const cats = ['Consulting','Personal'].map(c =>
+    `<option value="${c}" ${t.cat===c?'selected':''}>${c}</option>`
+  ).join('');
+  const strikes = memory.strikes[t.senderKey] || 0;
+  const strikeHint = strikes > 0 && !showDismissed
+    ? `<span class="strike-hint">${strikes}/3</span>` : '';
+  const actionBtn = showDismissed
+    ? `<button class="restore-btn" onclick="restore('${t.id}')">Restore</button>`
+    : `<button class="dismiss-btn" onclick="dismiss('${t.id}')">✕ Dismiss</button>`;
+
+  return `
+    <div class="thread">
+      <div class="av ${avClass}">${initials(t.senderName)}</div>
+      <div class="tbody">
+        <div class="trow1">
+          <span class="tfrom">${t.senderName}</span>
+          <span class="ttime">${timeLabel(t.date)}</span>
+        </div>
+        <div class="tsubj">${t.subject || '(no subject)'}</div>
+        <div class="tsnip">${t.snippet}</div>
+        <div class="tactions">
+          <span class="badge ${t.action ? 'b-action' : 'b-fyi'}">${t.action ? 'Response needed' : 'FYI'}</span>
+          ${!showDismissed ? `<select class="cat-sel" onchange="recat('${t.id}',this.value)">${cats}</select>` : ''}
+          ${strikeHint}
+          ${actionBtn}
+        </div>
+      </div>
+    </div>`;
+}
+
+function render() {
+  const active = threads.filter(t => !t.dismissed);
+  const dismissed = threads.filter(t => t.dismissed);
+  const action = active.filter(t => t.action);
+  const fyi = active.filter(t => !t.action);
+  const consulting = active.filter(t => t.cat === 'Consulting');
+  const personal = active.filter(t => t.cat === 'Personal');
+
+  // Stats
+  const stats = `
+    <div class="stats">
+      <div class="stat"><div class="stat-val">${action.length}</div><div class="stat-label">Response needed</div></div>
+      <div class="stat"><div class="stat-val">${consulting.length}</div><div class="stat-label">Consulting</div></div>
+      <div class="stat"><div class="stat-val">${personal.length}</div><div class="stat-label">Personal</div></div>
+    </div>`;
+
+  // Daily
+  document.getElementById('tab-daily').innerHTML = stats +
+    (action.length ? `<div class="section-label">Response needed</div>${action.map(t=>threadHTML(t,false)).join('')}` : '') +
+    (fyi.length ? `<div class="section-label">FYI</div>${fyi.map(t=>threadHTML(t,false)).join('')}` : '') +
+    (active.length === 0 ? '<div class="empty">All clear.</div>' : '') +
+    `<div class="last-updated">Updated ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</div>`;
+
+  // Weekly by bucket
+  const byCat = { Consulting: consulting, Personal: personal };
+  document.getElementById('tab-weekly').innerHTML = stats +
+    ['Consulting','Personal'].map(cat =>
+      byCat[cat].length ? `<div class="section-label">${cat}</div>${byCat[cat].map(t=>threadHTML(t,false)).join('')}` : ''
+    ).join('') +
+    (active.length === 0 ? '<div class="empty">All clear.</div>' : '') +
+    `<div class="last-updated">Updated ${new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</div>`;
+
+  // Dismissed
+  document.getElementById('tab-dismissed').innerHTML = dismissed.length
+    ? dismissed.map(t => threadHTML(t,true)).join('')
+    : '<div class="empty">Nothing dismissed yet.</div>';
+}
+
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  ['daily','weekly','dismissed'].forEach(t => {
+    document.getElementById('tab-' + t).style.display = t === tab ? 'block' : 'none';
+  });
+}
+
+function showError(msg) {
+  const bar = document.getElementById('errorBar');
+  bar.textContent = msg;
+  bar.style.display = 'block';
+}
+
+function hideError() {
+  document.getElementById('errorBar').style.display = 'none';
+}
+</script>
+</body>
+</html>
