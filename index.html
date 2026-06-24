@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Digest</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #F7F6F3; --card: #fff; --border: #E0DDD8;
+    --text: #1A1916; --muted: #8C897F;
+    --accent-new: #1A1916; --accent-seen: #C05C1A;
+    --radius: 12px;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  body { font-family: var(--font); background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+  #header { position: sticky; top: 0; z-index: 100; background: var(--bg); padding-top: max(12px, var(--safe-top)); border-bottom: 0.5px solid var(--border); }
+  .header-row { display: flex; align-items: center; justify-content: space-between; padding: 0 16px 10px; }
+  .app-title { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+
+  #refresh-btn { background: var(--text); color: #fff; border: none; border-radius: 99px; padding: 7px 16px; font-size: 13px; font-weight: 500; cursor: pointer; font-family: var(--font); display: flex; align-items: center; gap: 6px; }
+  #refresh-btn:disabled { opacity: 0.4; cursor: default; }
+  #refresh-btn.loading .spin { animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .tabs { display: flex; padding: 0 16px; }
+  .tab { background: none; border: none; font-family: var(--font); font-size: 13px; font-weight: 500; color: var(--muted); padding: 8px 14px 10px; cursor: pointer; border-bottom: 2px solid transparent; }
+  .tab.active { color: var(--text); border-bottom-color: var(--text); }
+
+  #stats-bar { display: flex; gap: 10px; padding: 12px 16px 4px; }
+  .stat-tile { flex: 1; background: var(--card); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+  .stat-num { font-size: 24px; font-weight: 700; letter-spacing: -1px; line-height: 1; }
+  .stat-num.new-color { color: var(--accent-new); }
+  .stat-num.seen-color { color: var(--accent-seen); }
+  .stat-label { font-size: 11px; color: var(--muted); font-weight: 500; margin-top: 2px; }
+
+  #main { padding: 8px 16px max(16px, var(--safe-bottom)); }
+  .section-label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; padding: 14px 0 8px; }
+
+  .thread-card { background: var(--card); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 13px 14px; margin-bottom: 8px; }
+  .thread-card.unread { border-left: 3px solid var(--accent-new); }
+  .thread-meta { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
+  .sender-name { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread-time { font-size: 12px; color: var(--muted); white-space: nowrap; margin-left: 8px; flex-shrink: 0; }
+  .thread-subject { font-size: 13px; color: var(--text); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thread-snippet { font-size: 12px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .thread-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .spacer { flex: 1; }
+
+  .badge { font-size: 10px; font-weight: 600; border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
+  .badge-new { background: var(--accent-new); color: #fff; }
+  .badge-seen { background: transparent; color: var(--accent-seen); border: 1.5px solid var(--accent-seen); }
+
+  .btn-sm { background: none; border: 0.5px solid var(--border); border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 500; cursor: pointer; font-family: var(--font); color: var(--text); }
+  .btn-sm:hover { background: var(--bg); }
+  .btn-sm.muted { color: var(--muted); }
+
+  .excluded-item { background: var(--card); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 13px 14px; margin-bottom: 8px; display: flex; align-items: center; gap: 12px; }
+  .excluded-info { flex: 1; min-width: 0; }
+  .excluded-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .excluded-email { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .empty-state { text-align: center; padding: 48px 24px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .empty-icon { font-size: 36px; margin-bottom: 12px; }
+
+  #loading-overlay { display: none; position: fixed; inset: 0; background: rgba(247,246,243,0.85); z-index: 200; align-items: center; justify-content: center; flex-direction: column; gap: 12px; font-size: 14px; color: var(--muted); }
+  #loading-overlay.active { display: flex; }
+  .loader-ring { width: 32px; height: 32px; border: 3px solid var(--border); border-top-color: var(--text); border-radius: 50%; animation: spin 0.7s linear infinite; }
+
+  #toast { position: fixed; bottom: max(24px, var(--safe-bottom)); left: 50%; transform: translateX(-50%) translateY(20px); background: var(--text); color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 13px; font-weight: 500; opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none; white-space: nowrap; z-index: 300; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #auth-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80vh; padding: 32px 24px; text-align: center; }
+  .auth-icon { font-size: 48px; margin-bottom: 20px; }
+  .auth-title { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; margin-bottom: 8px; }
+  .auth-sub { font-size: 14px; color: var(--muted); margin-bottom: 32px; line-height: 1.5; }
+  #connect-btn { background: var(--text); color: #fff; border: none; border-radius: 99px; padding: 14px 28px; font-size: 15px; font-weight: 600; cursor: pointer; font-family: var(--font); }
+</style>
+</head>
+<body>
+
+<div id="auth-screen">
+  <div class="auth-icon">📬</div>
+  <div class="auth-title">Digest</div>
+  <div class="auth-sub">Only threads that need a reply.<br>Nothing else.</div>
+  <button id="connect-btn">Connect Gmail</button>
+</div>
+
+<div id="app" style="display:none;">
+  <div id="header">
+    <div class="header-row">
+      <div class="app-title">Digest</div>
+      <button id="refresh-btn"><span class="spin">↻</span> Refresh</button>
+    </div>
+    <div class="tabs">
+      <button class="tab active" data-tab="needs">Needs reply</button>
+      <button class="tab" data-tab="dismissed">Dismissed</button>
+      <button class="tab" data-tab="excluded">Excluded</button>
+    </div>
+  </div>
+  <div id="main">
+    <div id="tab-needs">
+      <div id="stats-bar">
+        <div class="stat-tile"><div class="stat-num new-color" id="stat-new">0</div><div class="stat-label">New</div></div>
+        <div class="stat-tile"><div class="stat-num seen-color" id="stat-seen">0</div><div class="stat-label">Seen · needs reply</div></div>
+      </div>
+      <div id="new-section"></div>
+      <div id="seen-section"></div>
+    </div>
+    <div id="tab-dismissed" style="display:none;"><div id="dismissed-list"></div></div>
+    <div id="tab-excluded" style="display:none;"><div id="excluded-list"></div></div>
+  </div>
+</div>
+
+<div id="loading-overlay"><div class="loader-ring"></div><div id="loading-msg">Loading...</div></div>
+<div id="toast"></div>
+
+<script>
+const CLIENT_ID = '637781840664-t447iu4tfiomgj78av7752s5k08qb4ii.apps.googleusercontent.com';
+const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const MY_EMAIL = 'jrsimonian@gmail.com';
+const STORAGE_TOKEN = 'digest-token';
+const STORAGE_EXPIRY = 'digest-token-expiry';
+const STORAGE_MEMORY = 'digest-memory-v4';
+
+const AUTO_PATTERNS = [
+  'noreply@','no-reply@','no.reply@','donotreply@','notifications@','notification@',
+  'mailer@','bounce@','auto-confirm@','auto-reply@','calendar-notification@',
+  'invitations-noreply@','messaging-digest-noreply@','mailchimp','sendgrid','klaviyo',
+  '@email.etsy.com','@email.bloomingdales.com','@email.chipotle.com',
+  '@notification.capitalone.com','@mcw.jpmorgan.com','@news.pitchbook.com',
+  'nytdirect@nytimes.com','news@execsum.co','@substack.com',
+  'orders@poshmark.com','@email.amazon.com','grubhub@','@email.grubhub',
+  'deals@','promotions@','@cbsacny.org','amazonprime@','prime@email.amazon'
+];
+
+let tokenClient;
+let needs = [], dismissed = [];
+let memory = { dismissed: {}, excluded: {} };
+let activeTab = 'needs';
+let refreshTimer = null;
+
+// ── Memory ───────────────────────────────────────
+function loadMemory() {
+  try {
+    const raw = localStorage.getItem(STORAGE_MEMORY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      memory.dismissed = parsed.dismissed || {};
+      memory.excluded = parsed.excluded || {};
+    }
+  } catch(e) { memory = { dismissed: {}, excluded: {} }; }
+}
+
+function saveMemory() {
+  try {
+    localStorage.setItem(STORAGE_MEMORY, JSON.stringify({
+      dismissed: memory.dismissed,
+      excluded: memory.excluded
+    }));
+  } catch(e) { console.error('saveMemory failed', e); }
+}
+
+// ── Auth ─────────────────────────────────────────
+function getToken() { return localStorage.getItem(STORAGE_TOKEN); }
+function getExpiry() { return parseInt(localStorage.getItem(STORAGE_EXPIRY) || '0'); }
+function isTokenValid() { return !!getToken() && Date.now() < getExpiry() - 60000; }
+function clearToken() { localStorage.removeItem(STORAGE_TOKEN); localStorage.removeItem(STORAGE_EXPIRY); }
+
+function showAuth() { document.getElementById('auth-screen').style.display = 'flex'; document.getElementById('app').style.display = 'none'; }
+function showApp() { document.getElementById('auth-screen').style.display = 'none'; document.getElementById('app').style.display = 'block'; }
+
+function scheduleRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  const msLeft = getExpiry() - Date.now() - 5 * 60 * 1000;
+  if (msLeft > 0) {
+    refreshTimer = setTimeout(() => {
+      tokenClient.requestAccessToken({ prompt: '' });
+    }, msLeft);
+  }
+}
+
+function initGSI() {
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID,
+    scope: SCOPE,
+    callback: (resp) => {
+      if (resp.error) { showAuth(); return; }
+      localStorage.setItem(STORAGE_TOKEN, resp.access_token);
+      localStorage.setItem(STORAGE_EXPIRY, (Date.now() + resp.expires_in * 1000).toString());
+      scheduleRefresh();
+      showApp();
+      fetchThreads();
+    }
+  });
+}
+
+function requestToken() {
+  if (!tokenClient) { setTimeout(requestToken, 300); return; }
+  tokenClient.requestAccessToken({ prompt: '' });
+}
+
+// ── Gmail ─────────────────────────────────────────
+async function gmailFetch(url) {
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (resp.status === 401) { clearToken(); showAuth(); throw new Error('401'); }
+  return resp.json();
+}
+
+function getHeader(msg, name) {
+  return (msg.payload?.headers || []).find(h => h.name === name)?.value || '';
+}
+
+function parseFrom(fromHeader) {
+  const match = fromHeader.match(/^"?([^"<]*?)"?\s*<([^>]+)>/);
+  if (match) return { name: match[1].trim() || match[2], email: match[2].toLowerCase().trim() };
+  const clean = fromHeader.trim();
+  return { name: clean, email: clean.toLowerCase() };
+}
+
+function isAutomated(fromHeader) {
+  const lower = fromHeader.toLowerCase();
+  return AUTO_PATTERNS.some(p => lower.includes(p));
+}
+
+function isUserLast(lastMsg) {
+  const from = getHeader(lastMsg, 'From').toLowerCase();
+  const labels = lastMsg.labelIds || [];
+  return labels.includes('SENT') || from.includes(MY_EMAIL.toLowerCase());
+}
+
+function timeLabel(ms) {
+  const h = (Date.now() - ms) / 3600000;
+  if (h < 1) return 'Just now';
+  if (h < 6) return `${Math.floor(h)}h ago`;
+  if (h < 30) return 'Today';
+  if (h < 54) return 'Yesterday';
+  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][new Date(ms).getDay()];
+}
+
+async function fetchThreads() {
+  setLoading(true, 'Checking inbox…');
+  try {
+    const data = await gmailFetch(
+      `https://gmail.googleapis.com/gmail/v1/users/me/threads?maxResults=40&q=in:inbox+newer_than:14d`
+    );
+    const ids = (data.threads || []).map(t => t.id);
+    if (!ids.length) { needs = []; dismissed = []; renderAll(); return; }
+
+    setLoading(true, `Loading ${ids.length} threads…`);
+    const results = await Promise.all(
+      ids.map(id => gmailFetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject`
+      ))
+    );
+    processThreads(results);
+    renderAll();
+  } catch(e) {
+    if (e.message !== '401') showToast('Error loading inbox.');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function processThreads(rawThreads) {
+  needs = []; dismissed = [];
+  for (const t of rawThreads) {
+    const msgs = [...(t.messages || [])].sort((a,b) => parseInt(a.internalDate) - parseInt(b.internalDate));
+    if (!msgs.length) continue;
+    const lastMsg = msgs[msgs.length - 1];
+    const firstMsg = msgs[0];
+    const latestDate = parseInt(lastMsg.internalDate);
+    const fromHeader = getHeader(lastMsg, 'From');
+    const { name, email } = parseFrom(fromHeader);
+    const subject = getHeader(firstMsg, 'Subject') || '(no subject)';
+    const snippet = lastMsg.snippet || '';
+    const isUnread = msgs.some(m => (m.labelIds || []).includes('UNREAD'));
+
+    if (isUserLast(lastMsg)) continue;
+    if (isAutomated(fromHeader)) continue;
+    if (memory.excluded[email]) continue;
+
+    const dismissedAt = memory.dismissed[t.id];
+    if (dismissedAt !== undefined) {
+      if (latestDate > dismissedAt) {
+        delete memory.dismissed[t.id];
+        saveMemory();
+      } else {
+        dismissed.push({ id: t.id, name, email, subject, snippet, latestDate, isUnread });
+        continue;
+      }
+    }
+    needs.push({ id: t.id, name, email, subject, snippet, latestDate, isUnread });
+  }
+  needs.sort((a,b) => b.latestDate - a.latestDate);
+  dismissed.sort((a,b) => b.latestDate - a.latestDate);
+}
+
+// ── Actions via event delegation ──────────────────
+document.getElementById('main').addEventListener('click', function(e) {
+  const btn = e.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  const id = btn.dataset.id;
+  const email = btn.dataset.email;
+  const name = btn.dataset.name;
+  const date = parseInt(btn.dataset.date || '0');
+
+  if (action === 'dismiss') {
+    memory.dismissed[id] = date;
+    saveMemory();
+    needs = needs.filter(t => t.id !== id);
+    renderNeeds();
+    showToast('Dismissed');
+  } else if (action === 'restore') {
+    delete memory.dismissed[id];
+    saveMemory();
+    const item = dismissed.find(t => t.id === id);
+    if (item) { dismissed = dismissed.filter(t => t.id !== id); needs.unshift(item); needs.sort((a,b) => b.latestDate - a.latestDate); }
+    renderAll();
+    showToast('Restored');
+  } else if (action === 'exclude') {
+    memory.excluded[email] = { name, since: Date.now() };
+    saveMemory();
+    needs = needs.filter(t => t.email !== email);
+    dismissed = dismissed.filter(t => t.email !== email);
+    renderAll();
+    showToast(`${name} excluded`);
+  } else if (action === 'unexclude') {
+    delete memory.excluded[email];
+    saveMemory();
+    renderExcluded();
+    showToast('Sender restored');
+  }
+});
+
+// ── Render ────────────────────────────────────────
+function threadCard(t, context) {
+  const badge = t.isUnread
+    ? `<span class="badge badge-new">New</span>`
+    : `<span class="badge badge-seen">Seen</span>`;
+  const actions = context === 'needs'
+    ? `<button class="btn-sm muted" data-action="exclude" data-email="${t.email}" data-name="${t.name}" data-id="${t.id}">Exclude</button>
+       <button class="btn-sm" data-action="dismiss" data-id="${t.id}" data-date="${t.latestDate}">Dismiss</button>`
+    : `<button class="btn-sm muted" data-action="exclude" data-email="${t.email}" data-name="${t.name}" data-id="${t.id}">Exclude</button>
+       <button class="btn-sm" data-action="restore" data-id="${t.id}">Restore</button>`;
+  return `
+    <div class="thread-card ${t.isUnread ? 'unread' : ''}">
+      <div class="thread-meta">
+        <div class="sender-name">${t.name}</div>
+        <div class="thread-time">${timeLabel(t.latestDate)}</div>
+      </div>
+      <div class="thread-subject">${t.subject}</div>
+      <div class="thread-snippet">${t.snippet}</div>
+      <div class="thread-actions">${badge}<div class="spacer"></div>${actions}</div>
+    </div>`;
+}
+
+function renderNeeds() {
+  const newItems = needs.filter(t => t.isUnread);
+  const seenItems = needs.filter(t => !t.isUnread);
+  document.getElementById('stat-new').textContent = newItems.length;
+  document.getElementById('stat-seen').textContent = seenItems.length;
+  document.getElementById('new-section').innerHTML = newItems.length
+    ? `<div class="section-label">New</div>${newItems.map(t => threadCard(t,'needs')).join('')}` : '';
+  document.getElementById('seen-section').innerHTML = seenItems.length
+    ? `<div class="section-label">Seen · needs reply</div>${seenItems.map(t => threadCard(t,'needs')).join('')}` : '';
+  if (!needs.length) document.getElementById('new-section').innerHTML = `<div class="empty-state"><div class="empty-icon">✅</div>All clear.</div>`;
+}
+
+function renderDismissed() {
+  document.getElementById('dismissed-list').innerHTML = dismissed.length
+    ? dismissed.map(t => threadCard(t,'dismissed')).join('')
+    : `<div class="empty-state"><div class="empty-icon">🗂️</div>Nothing dismissed.</div>`;
+}
+
+function renderExcluded() {
+  const entries = Object.entries(memory.excluded);
+  document.getElementById('excluded-list').innerHTML = entries.length
+    ? entries.map(([email, info]) => `
+        <div class="excluded-item">
+          <div class="excluded-info">
+            <div class="excluded-name">${info.name || email}</div>
+            <div class="excluded-email">${email}</div>
+          </div>
+          <button class="btn-sm" data-action="unexclude" data-email="${email}">Restore</button>
+        </div>`).join('')
+    : `<div class="empty-state"><div class="empty-icon">🚫</div>No excluded senders.</div>`;
+}
+
+function renderAll() { renderNeeds(); renderDismissed(); renderExcluded(); }
+
+// ── Tabs ──────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    activeTab = tab.dataset.tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-needs').style.display = activeTab === 'needs' ? '' : 'none';
+    document.getElementById('tab-dismissed').style.display = activeTab === 'dismissed' ? '' : 'none';
+    document.getElementById('tab-excluded').style.display = activeTab === 'excluded' ? '' : 'none';
+  });
+});
+
+// ── Utils ─────────────────────────────────────────
+function setLoading(active, msg) {
+  const el = document.getElementById('loading-overlay');
+  el.classList.toggle('active', active);
+  if (msg) document.getElementById('loading-msg').textContent = msg;
+  const btn = document.getElementById('refresh-btn');
+  btn.disabled = active;
+  btn.classList.toggle('loading', active);
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+document.getElementById('refresh-btn').addEventListener('click', fetchThreads);
+document.getElementById('connect-btn').addEventListener('click', requestToken);
+
+// ── Boot ──────────────────────────────────────────
+window.addEventListener('load', () => {
+  loadMemory();
+  const gsiCheck = setInterval(() => {
+    if (window.google?.accounts?.oauth2) {
+      clearInterval(gsiCheck);
+      initGSI();
+      if (isTokenValid()) { showApp(); scheduleRefresh(); fetchThreads(); }
+      else { clearToken(); showAuth(); }
+    }
+  }, 100);
+});
+</script>
+</body>
+</html>
